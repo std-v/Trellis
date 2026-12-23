@@ -171,7 +171,12 @@ program
   .option("-n, --create-new", "Create .new copies for all changed files")
   .option("--allow-downgrade", "Allow downgrading to an older version")
   .option("--migrate", "Apply pending file migrations (renames/deletions)")
-  .option("--commit", "Commit update paths and push current branch")
+  .option("--commit", "Commit only the paths written by this update")
+  .option("--push", "With --commit: push current branch after committing")
+  .option(
+    "--recover-dirty",
+    "Resume a workspace whose tracked dirty files are all Trellis-managed update residue (user data under .trellis/tasks and registered gitlinks are left dirty)",
+  )
   .option("--allow-dirty", "Allow --commit even when tracked files are dirty")
   .option("--takeover-opencode", "Overwrite modified .opencode/ managed files")
   .option("--all", "Discover and update all registered Trellis workspaces")
@@ -185,9 +190,18 @@ program
     "Exclude workspace name glob (repeatable)",
     (value: string, previous: string[] = []) => [...previous, value],
   )
+  .option(
+    "--max-depth <n>",
+    "Maximum discovery depth below each scan root (default 4)",
+    (value: string) => Number.parseInt(value, 10),
+  )
   .option("--no-discover", "With --all: use registered state.json without refreshing")
   .action(async (options: Record<string, unknown>) => {
     try {
+      const maxDepth =
+        typeof options.maxDepth === "number" && Number.isFinite(options.maxDepth)
+          ? (options.maxDepth as number)
+          : undefined;
       if (options.all) {
         await updateAll({
           root: options.root as string[] | undefined,
@@ -195,8 +209,11 @@ program
           dryRun: options.dryRun as boolean,
           force: options.force as boolean,
           commit: options.commit as boolean,
+          push: options.push as boolean,
           allowDirty: options.allowDirty as boolean,
+          recoverDirty: options.recoverDirty as boolean,
           noDiscover: options.discover === false,
+          maxDepth,
         });
         return;
       }
@@ -208,7 +225,9 @@ program
         allowDowngrade: options.allowDowngrade as boolean,
         migrate: options.migrate as boolean,
         commit: options.commit as boolean,
+        push: options.push as boolean,
         allowDirty: options.allowDirty as boolean,
+        recoverDirty: options.recoverDirty as boolean,
         takeoverOpencode: options.takeoverOpencode as boolean,
       });
       if (!options.dryRun && !process.exitCode) {
@@ -239,15 +258,25 @@ program
     "Exclude workspace name glob (repeatable)",
     (value: string, previous: string[] = []) => [...previous, value],
   )
+  .option(
+    "--max-depth <n>",
+    "Maximum discovery depth below each scan root (default 4)",
+    (value: string) => Number.parseInt(value, 10),
+  )
   .option("--no-prune", "Keep stale registry entries")
   .option("--json", "Machine-readable output")
   .action(async (options: Record<string, unknown>) => {
     try {
+      const maxDepth =
+        typeof options.maxDepth === "number" && Number.isFinite(options.maxDepth)
+          ? (options.maxDepth as number)
+          : undefined;
       await discover({
         roots: options.root as string[] | undefined,
         exclude: options.exclude as string[] | undefined,
         prune: options.prune !== false,
         json: options.json as boolean,
+        maxDepth,
       });
     } catch (error) {
       console.error(chalk.red("Error:"), error instanceof Error ? error.message : error);

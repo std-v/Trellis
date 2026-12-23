@@ -6,12 +6,18 @@ import chalk from "chalk";
 import {
   discoverWorkspaces,
   buildWorkspaceRecord,
+  globToRegExp,
+  matchesExclude,
 } from "./discover.js";
 import {
   loadGlobalState,
   saveGlobalState,
   type WorkspaceRecord,
 } from "../utils/global-state.js";
+import {
+  classifyRecoveryDirty,
+  getTrackedDirtyPaths,
+} from "../utils/update-recovery.js";
 
 export interface UpdateAllOptions {
   root?: string[];
@@ -19,9 +25,12 @@ export interface UpdateAllOptions {
   dryRun?: boolean;
   force?: boolean;
   commit?: boolean;
+  push?: boolean;
   allowDirty?: boolean;
+  recoverDirty?: boolean;
   noDiscover?: boolean;
   json?: boolean;
+  maxDepth?: number;
 }
 
 function git(cwd: string, args: string[]): { ok: boolean; out: string } {
@@ -79,14 +88,21 @@ function backupWorkspace(cwd: string, oldVersion: string): string | null {
   }
 }
 
-function globToRegExp(glob: string): RegExp {
-  let out = "";
-  for (const ch of glob) {
-    if (ch === "*") out += ".*";
-    else if (ch === "?") out += ".";
-    else out += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  }
-  return new RegExp(`^${out}$`);
+function pathDepth(dir: string): number {
+  return dir.split(path.sep).filter(Boolean).length;
+}
+
+function summarizePaths(paths: string[], limit = 5): string {
+  if (paths.length <= limit) return paths.join(", ");
+  return `${paths.slice(0, limit).join(", ")} (+${paths.length - limit} more)`;
+}
+
+function outputTag(stdout: string): string {
+  const lines = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("[commit]") || line.startsWith("[push]"));
+  return lines.length > 0 ? ` | ${lines.join(" | ")}` : "";
 }
 
 export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
@@ -96,6 +112,7 @@ export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
       exclude: options.exclude,
       prune: true,
       quiet: true,
+      maxDepth: options.maxDepth,
     });
   }
 
@@ -104,18 +121,27 @@ export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
   const rootFilters = (options.root ?? []).map((r) => path.resolve(r));
 
   const targets = Object.keys(state.workspaces)
-    .sort()
+    .sort((a, b) => {
+      const depthDiff = pathDepth(b) - pathDepth(a);
+      return depthDiff !== 0 ? depthDiff : a.localeCompare(b);
+    })
     .filter((dir) => {
-      if (rootFilters.length > 0 && !rootFilters.some((r) => dir === r || dir.startsWith(r + path.sep))) {
+      if (
+        rootFilters.length > 0 &&
+        !rootFilters.some((r) => dir === r || dir.startsWith(r + path.sep))
+      ) {
         return false;
       }
-      const name = path.basename(dir);
-      if (excludeRes.some((re) => re.test(name) || re.test(dir))) return false;
+      if (matchesExclude(dir, excludeRes)) return false;
       return fs.existsSync(path.join(dir, ".trellis"));
     });
 
   if (targets.length === 0) {
-    console.log(chalk.yellow("No Trellis workspaces registered. Run `trellis discover` first."));
+    console.log(
+      chalk.yellow(
+        "No Trellis workspaces registered. Run `trellis discover` first.",
+      ),
+    );
     return;
   }
 
@@ -141,27 +167,55 @@ export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
       results.push({ dir, name, status: "skipped", detail: "merge in progress" });
       continue;
     }
-    if (!options.allowDirty) {
-      const dirty = git(dir, ["status", "--porcelain", "--untracked-files=no"]);
-      if (dirty.ok && dirty.out.length > 0) {
+
+    const dirty = getTrackedDirtyPaths(dir);
+    let dirtyNote = "";
+    if (dirty.length > 0) {
+      if (options.recoverDirty) {
+        const cls = classifyRecoveryDirty(dir);
+        if (cls.blocking.length > 0) {
+          results.push({
+            dir,
+            name,
+            status: "skipped",
+            detail: `dirty non-managed: ${summarizePaths(cls.blocking)}`,
+          });
+          continue;
+        }
+        const notes: string[] = [];
+        if (cls.residue.length > 0) notes.push(`recover managed: ${cls.residue.length}`);
+        if (cls.userData.length > 0) notes.push(`left user-data dirty: ${cls.userData.length}`);
+        if (cls.gitlinks.length > 0) notes.push(`gitlink changed: ${cls.gitlinks.join(", ")}`);
+        dirtyNote = notes.length > 0 ? ` | ${notes.join("; ")}` : "";
+      } else if (!options.allowDirty) {
         results.push({ dir, name, status: "skipped", detail: "dirty (tracked files)" });
         continue;
+      } else {
+        const cls = classifyRecoveryDirty(dir);
+        if (cls.gitlinks.length > 0) {
+          dirtyNote = ` | gitlink changed: ${cls.gitlinks.join(", ")}`;
+        }
       }
     }
 
     if (options.dryRun) {
       const args = [bin, "update", "--dry-run", "--skip-all", "--takeover-opencode"];
+      if (options.recoverDirty) args.push("--recover-dirty");
+      if (options.allowDirty) args.push("--allow-dirty");
       const res = spawnSync(process.execPath, args, {
         cwd: dir,
         encoding: "utf-8",
-        timeout: 180_000,
+        timeout: 300_000,
         env: { ...process.env, FORCE_COLOR: "0" },
       });
       results.push({
         dir,
         name,
         status: res.status === 0 ? "dry-run ok" : "failed",
-        detail: res.status === 0 ? "would update" : (res.stderr || "").trim().slice(-200),
+        detail:
+          res.status === 0
+            ? `would update${dirtyNote}`
+            : `${(res.stderr || res.stdout || "").trim().slice(-200)}${dirtyNote}`,
       });
       if (res.status !== 0) failed++;
       continue;
@@ -175,15 +229,17 @@ export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
     }
 
     const args = [bin, "update"];
-    if (options.force) args.push("--force");
+    if (options.force) args.push("--force", "--takeover-opencode");
     else args.push("--skip-all", "--takeover-opencode");
     if (options.commit) args.push("--commit");
+    if (options.commit && options.push) args.push("--push");
+    if (options.recoverDirty) args.push("--recover-dirty");
     if (options.allowDirty) args.push("--allow-dirty");
 
     const res = spawnSync(process.execPath, args, {
       cwd: dir,
       encoding: "utf-8",
-      timeout: 180_000,
+      timeout: 300_000,
       env: { ...process.env, FORCE_COLOR: "0" },
     });
 
@@ -193,12 +249,16 @@ export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
         dir,
         name,
         status: "failed",
-        detail: `${(res.stderr || res.stdout || "").trim().slice(-300)} | backup: ${path.relative(dir, backup)}`,
+        detail: `${(res.stderr || res.stdout || "").trim().slice(-300)}${dirtyNote} | backup: ${path.relative(dir, backup)}`,
       });
       continue;
     }
 
-    const fresh = buildWorkspaceRecord(dir);
+    const fresh = buildWorkspaceRecord(dir, {
+      parentWorkspace: record?.parentWorkspace ?? null,
+      isSubmodule: record?.isSubmodule ?? false,
+      depth: record?.depth ?? 0,
+    });
     fresh.discoveredAt = record?.discoveredAt ?? fresh.discoveredAt;
     fresh.lastUpdatedAt = new Date().toISOString();
     updatedRecords[dir] = fresh;
@@ -206,7 +266,7 @@ export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
       dir,
       name,
       status: "updated",
-      detail: `${record?.trellisVersion ?? "?"} -> ${fresh.trellisVersion ?? "?"} (${fresh.opencodeAdapter ?? "-"})`,
+      detail: `${record?.trellisVersion ?? "?"} -> ${fresh.trellisVersion ?? "?"} (${fresh.opencodeAdapter ?? "-"})${outputTag(res.stdout || "")}${dirtyNote}`,
     });
   }
 

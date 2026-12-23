@@ -21,6 +21,12 @@ export interface WorkspaceRecord {
   discoveredAt: string;
   lastUpdatedAt: string | null;
   status: "ready" | "needs-update" | "stale";
+  /** Nearest ancestor registered workspace path, if this is a nested workspace. */
+  parentWorkspace?: string | null;
+  /** True when the parent repo tracks this path as a git submodule (gitlink). */
+  isSubmodule?: boolean;
+  /** Directory depth relative to the scan root that discovered it (root = 0). */
+  depth?: number;
 }
 
 export interface GlobalState {

@@ -255,7 +255,9 @@ function isLegacyV2PatchedPlugin(content: string): boolean {
 export function retireOpenCodeShardFiles(
   cwd: string,
   activeAdapter: OpenCodeAdapterId,
+  options: { apply?: boolean } = {},
 ): { kept: string[]; removed: string[] } {
+  const apply = options.apply !== false;
   const retired =
     activeAdapter === OPENCODE_V2 ? V1_OWNED_PATHS : V2_OWNED_PATHS;
   const otherAdapter =
@@ -285,6 +287,10 @@ export function retireOpenCodeShardFiles(
     const legacyPatched =
       activeAdapter === OPENCODE_V2 && isLegacyV2PatchedPlugin(content);
     if (matchesTracked || matchesPristine || legacyPatched) {
+      if (!apply) {
+        removed.add(rel);
+        continue;
+      }
       try {
         rmSync(abs, { force: true });
         removed.add(rel);
@@ -300,6 +306,10 @@ export function retireOpenCodeShardFiles(
     for (const legacyDoc of [".opencode/V2-PORT.md", ".opencode/v2-port.patch"]) {
       const abs = path.join(cwd, legacyDoc);
       if (existsSync(abs)) {
+        if (!apply) {
+          removed.add(legacyDoc);
+          continue;
+        }
         try {
           rmSync(abs, { force: true });
           removed.add(legacyDoc);
@@ -310,7 +320,7 @@ export function retireOpenCodeShardFiles(
     }
   }
 
-  if (removed.size > 0) {
+  if (apply && removed.size > 0) {
     const nextHashes = Object.fromEntries(
       Object.entries(hashes).filter(([key]) => !removed.has(key)),
     );
