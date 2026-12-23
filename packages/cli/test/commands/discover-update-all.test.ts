@@ -194,6 +194,32 @@ describe("update-recovery dirty classification", () => {
     expect(cls.userData).toEqual([".trellis/tasks/t/task.json"]);
     expect(cls.blocking).toEqual(["docs.md", "other.md"]);
   });
+
+  it("treats gitlinks as allowed only for registered nested workspaces", () => {
+    const dir = path.join(tmpRoot, "ws-gitlink");
+    workspaceFixture(dir);
+    initRepo(dir);
+    commitAll(dir, "init");
+    const head = spawnSync("git", ["rev-parse", "HEAD"], {
+      cwd: dir,
+      encoding: "utf-8",
+    }).stdout.trim();
+    fs.mkdirSync(path.join(dir, "deploy"), { recursive: true });
+    git(dir, [
+      "update-index",
+      "--add",
+      "--cacheinfo",
+      `160000,${head},deploy`,
+    ]);
+
+    const unregistered = classifyRecoveryDirty(dir, []);
+    expect(unregistered.blocking).toContain("deploy");
+    expect(unregistered.gitlinks).toEqual([]);
+
+    const registered = classifyRecoveryDirty(dir, [path.join(dir, "deploy")]);
+    expect(registered.gitlinks).toEqual(["deploy"]);
+    expect(registered.blocking).toEqual([]);
+  });
 });
 
 describe("commitAndPushUpdate isolated temp index", () => {

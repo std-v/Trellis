@@ -13,6 +13,7 @@ import {
   getTrackedDirtyPaths,
   isTrackedPath,
 } from "../utils/update-recovery.js";
+import { loadGlobalState } from "../utils/global-state.js";
 import {
   getMigrationsForVersion,
   getAllMigrations,
@@ -2289,7 +2290,10 @@ export async function update(options: UpdateOptions): Promise<void> {
 
   const preExistingManagedDirty: string[] = [];
   if (options.recoverDirty) {
-    const classification = classifyRecoveryDirty(cwd);
+    const classification = classifyRecoveryDirty(
+      cwd,
+      Object.keys(loadGlobalState().workspaces),
+    );
     if (classification.blocking.length > 0) {
       console.error(
         chalk.red(

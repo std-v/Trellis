@@ -172,7 +172,7 @@ export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
     let dirtyNote = "";
     if (dirty.length > 0) {
       if (options.recoverDirty) {
-        const cls = classifyRecoveryDirty(dir);
+        const cls = classifyRecoveryDirty(dir, Object.keys(state.workspaces));
         if (cls.blocking.length > 0) {
           results.push({
             dir,
@@ -191,7 +191,7 @@ export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
         results.push({ dir, name, status: "skipped", detail: "dirty (tracked files)" });
         continue;
       } else {
-        const cls = classifyRecoveryDirty(dir);
+        const cls = classifyRecoveryDirty(dir, Object.keys(state.workspaces));
         if (cls.gitlinks.length > 0) {
           dirtyNote = ` | gitlink changed: ${cls.gitlinks.join(", ")}`;
         }

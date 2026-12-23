@@ -116,7 +116,16 @@ export function getRecoveryResiduePaths(cwd: string): Set<string> {
   return residue;
 }
 
-function isGitlink(cwd: string, rel: string): boolean {
+function isRegisteredNestedWorkspace(
+  cwd: string,
+  rel: string,
+  registeredWorkspaces: string[],
+): boolean {
+  if (registeredWorkspaces.length === 0) return false;
+  const target = path.resolve(cwd, rel);
+  if (!registeredWorkspaces.some((p) => path.resolve(p) === target)) {
+    return false;
+  }
   const res = git(cwd, ["ls-files", "--stage", "--", rel], 5_000);
   return res.ok && res.out.startsWith("160000 ");
 }
@@ -129,7 +138,10 @@ export function isUserDataPath(rel: string): boolean {
   );
 }
 
-export function classifyRecoveryDirty(cwd: string): DirtyClassification {
+export function classifyRecoveryDirty(
+  cwd: string,
+  registeredWorkspaces: string[] = [],
+): DirtyClassification {
   const dirty = getTrackedDirtyPaths(cwd);
   const residueSet = getRecoveryResiduePaths(cwd);
   const result: DirtyClassification = {
@@ -144,7 +156,7 @@ export function classifyRecoveryDirty(cwd: string): DirtyClassification {
       result.residue.push(rel);
     } else if (isUserDataPath(rel)) {
       result.userData.push(rel);
-    } else if (isGitlink(cwd, rel)) {
+    } else if (isRegisteredNestedWorkspace(cwd, rel, registeredWorkspaces)) {
       result.gitlinks.push(rel);
     } else {
       result.blocking.push(rel);
