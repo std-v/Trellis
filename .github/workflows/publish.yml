@@ -65,6 +65,8 @@ jobs:
       - name: Compute publish plan
         id: plan
         run: node packages/cli/scripts/release-preflight.js publish-plan --github
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish @std-v/trellis-core
         if: steps.plan.outputs.core_publish == 'true'
