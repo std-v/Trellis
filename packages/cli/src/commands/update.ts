@@ -2140,6 +2140,7 @@ export function commitAndPushUpdate(
     ...options.removedLegacy,
     ".trellis/.version",
     ".trellis/.template-hashes.json",
+    ".trellis/.backup/.gitignore",
   ]);
   const paths = [...candidates].filter((rel) => {
     if (fs.existsSync(path.join(cwd, rel))) return true;
@@ -2696,23 +2697,6 @@ export async function update(options: UpdateOptions): Promise<void> {
       updateHashes(cwd, unchangedFileHashRepairs);
     }
 
-    if (!options.dryRun && options.commit) {
-      const earlyTouched = new Set<string>([
-        ...retiredLegacyPaths,
-        ...preExistingManagedDirty,
-      ]);
-      if (earlyTouched.size > 0 || getTrackedDirtyPaths(cwd).length > 0) {
-        commitAndPushUpdate(cwd, {
-          touchedPaths: earlyTouched,
-          preExistingManaged: preExistingManagedDirty,
-          removedLegacy: retiredLegacyPaths,
-          newVersion: cliVersion,
-          oldVersion: projectVersion,
-          adapterId: opencodeAdapterId,
-          push: Boolean(options.push),
-        });
-      }
-    }
     if (isSameVersion) {
       console.log(chalk.green("✓ Already up to date!"));
     } else {
@@ -2730,6 +2714,27 @@ export async function update(options: UpdateOptions): Promise<void> {
             `✓ No file changes needed for ${projectVersion} → ${cliVersion} (downgrade)`,
           ),
         );
+      }
+    }
+    if (!options.dryRun && options.commit) {
+      const earlyTouched = new Set<string>([
+        ...retiredLegacyPaths,
+        ...preExistingManagedDirty,
+      ]);
+      if (
+        !isSameVersion ||
+        earlyTouched.size > 0 ||
+        getTrackedDirtyPaths(cwd).length > 0
+      ) {
+        commitAndPushUpdate(cwd, {
+          touchedPaths: earlyTouched,
+          preExistingManaged: preExistingManagedDirty,
+          removedLegacy: retiredLegacyPaths,
+          newVersion: cliVersion,
+          oldVersion: projectVersion,
+          adapterId: opencodeAdapterId,
+          push: Boolean(options.push),
+        });
       }
     }
     if (zcodeConfigured) printZcodeSetupHint();
