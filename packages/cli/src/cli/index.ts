@@ -4,6 +4,12 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { init } from "../commands/init.js";
 import { update } from "../commands/update.js";
+import { updateAll } from "../commands/update-all.js";
+import {
+  discover,
+  listWorkspaces,
+  forgetWorkspace,
+} from "../commands/discover.js";
 import { upgrade } from "../commands/upgrade.js";
 import { uninstall } from "../commands/uninstall.js";
 import { ablate, restore } from "../commands/ablate.js";
@@ -163,8 +169,35 @@ program
   .option("-n, --create-new", "Create .new copies for all changed files")
   .option("--allow-downgrade", "Allow downgrading to an older version")
   .option("--migrate", "Apply pending file migrations (renames/deletions)")
+  .option("--commit", "Commit update paths and push current branch")
+  .option("--allow-dirty", "Allow --commit even when tracked files are dirty")
+  .option("--takeover-opencode", "Overwrite modified .opencode/ managed files")
+  .option("--all", "Discover and update all registered Trellis workspaces")
+  .option(
+    "--root <dir>",
+    "Scan root for --all/discover (repeatable)",
+    (value: string, previous: string[] = []) => [...previous, value],
+  )
+  .option(
+    "--exclude <glob>",
+    "Exclude workspace name glob (repeatable)",
+    (value: string, previous: string[] = []) => [...previous, value],
+  )
+  .option("--no-discover", "With --all: use registered state.json without refreshing")
   .action(async (options: Record<string, unknown>) => {
     try {
+      if (options.all) {
+        await updateAll({
+          root: options.root as string[] | undefined,
+          exclude: options.exclude as string[] | undefined,
+          dryRun: options.dryRun as boolean,
+          force: options.force as boolean,
+          commit: options.commit as boolean,
+          allowDirty: options.allowDirty as boolean,
+          noDiscover: options.discover === false,
+        });
+        return;
+      }
       await update({
         dryRun: options.dryRun as boolean,
         force: options.force as boolean,
@@ -172,6 +205,9 @@ program
         createNew: options.createNew as boolean,
         allowDowngrade: options.allowDowngrade as boolean,
         migrate: options.migrate as boolean,
+        commit: options.commit as boolean,
+        allowDirty: options.allowDirty as boolean,
+        takeoverOpencode: options.takeoverOpencode as boolean,
       });
     } catch (error) {
       console.error(
@@ -183,6 +219,50 @@ program
       }
       process.exit(1);
     }
+  });
+
+program
+  .command("discover")
+  .description("Discover Trellis workspaces and register them in ~/.trellis/state.json")
+  .option(
+    "--root <dir>",
+    "Scan root (repeatable; defaults to current repo parent + recorded roots)",
+    (value: string, previous: string[] = []) => [...previous, value],
+  )
+  .option(
+    "--exclude <glob>",
+    "Exclude workspace name glob (repeatable)",
+    (value: string, previous: string[] = []) => [...previous, value],
+  )
+  .option("--no-prune", "Keep stale registry entries")
+  .option("--json", "Machine-readable output")
+  .action(async (options: Record<string, unknown>) => {
+    try {
+      await discover({
+        roots: options.root as string[] | undefined,
+        exclude: options.exclude as string[] | undefined,
+        prune: options.prune !== false,
+        json: options.json as boolean,
+      });
+    } catch (error) {
+      console.error(chalk.red("Error:"), error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+program
+  .command("discover-list")
+  .description("List workspaces in ~/.trellis/state.json")
+  .option("--json", "Machine-readable output")
+  .action((options: Record<string, unknown>) => {
+    listWorkspaces(Boolean(options.json));
+  });
+
+program
+  .command("discover-forget <path>")
+  .description("Remove a workspace from ~/.trellis/state.json")
+  .action((target: string) => {
+    if (!forgetWorkspace(target)) process.exit(1);
   });
 
 program

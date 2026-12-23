@@ -5,6 +5,7 @@ import { PACKAGE_NAME, VERSION } from "../constants/version.js";
 export interface UpgradeOptions {
   tag?: string;
   dryRun?: boolean;
+  useVolta?: boolean;
 }
 
 interface SpawnResult {
@@ -67,8 +68,10 @@ export function buildUpgradeCommand(
 ): UpgradeCommandPlan {
   const tag = resolveUpgradeTag(currentVersion, options.tag);
   const target = `${PACKAGE_NAME}@${tag}`;
-  const npmArgs = ["install", "-g", target];
-  const displayCommand = `npm ${npmArgs.join(" ")}`;
+  const npmArgs = options.useVolta
+    ? ["install", target]
+    : ["install", "-g", target];
+  const displayCommand = `${options.useVolta ? "volta" : "npm"} ${npmArgs.join(" ")}`;
   const spawnOptions: SpawnOptions = { stdio: "inherit", shell: false };
 
   if (platform === "win32") {
@@ -84,7 +87,7 @@ export function buildUpgradeCommand(
   }
 
   return {
-    command: "npm",
+    command: options.useVolta ? "volta" : "npm",
     args: npmArgs,
     spawnOptions,
     displayCommand,
@@ -106,11 +109,29 @@ function troubleshooting(plan: UpgradeCommandPlan): string {
   ].join("\n");
 }
 
+function hasVoltaInstalledPackage(): boolean {
+  try {
+    const res = spawnSync("volta", ["list"], {
+      encoding: "utf-8",
+      timeout: 10_000,
+    });
+    if (res.status !== 0 || !res.stdout) return false;
+    return /@std-v\/trellis|@mindfoldhq\/trellis/.test(res.stdout);
+  } catch {
+    return false;
+  }
+}
+
 export async function upgrade(
   options: UpgradeOptions = {},
   runner: SpawnRunner = spawnSync,
 ): Promise<void> {
-  const plan = buildUpgradeCommand(options);
+  const useVolta =
+    options.useVolta ??
+    (runner === spawnSync &&
+      process.platform !== "win32" &&
+      hasVoltaInstalledPackage());
+  const plan = buildUpgradeCommand({ ...options, useVolta });
 
   console.log(chalk.cyan(`Upgrading Trellis CLI to ${plan.target}`));
   console.log(chalk.gray(`Run: ${plan.displayCommand}`));

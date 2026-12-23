@@ -151,6 +151,21 @@ export function getConfiguredPlatforms(cwd: string): Set<AITool> {
 
   for (const id of PLATFORM_IDS) {
     const configDir = AI_TOOLS[id].configDir;
+    if (id === "opencode") {
+      // OpenCode has v1/v2 shards: a v1-tracked project may be switching to
+      // the v2 shard, whose template set does not contain the old v1 paths.
+      // Detect by any tracked .opencode/ hash or an existing plugins dir.
+      const hasOpencodeTracked = Object.keys(hashes).some((key) =>
+        key.startsWith(".opencode/"),
+      );
+      if (
+        hasOpencodeTracked ||
+        fs.existsSync(path.join(cwd, ".opencode", "plugins"))
+      ) {
+        platforms.add(id);
+      }
+      continue;
+    }
     const templates = collectPlatformTemplates(id, cwd);
     const hasTrackedTemplate = [...(templates?.keys() ?? [])].some(
       (relativePath) =>

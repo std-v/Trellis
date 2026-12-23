@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import chalk from "chalk";
@@ -96,6 +97,9 @@ export interface UpdateOptions {
   createNew?: boolean;
   allowDowngrade?: boolean;
   migrate?: boolean;
+  commit?: boolean;
+  allowDirty?: boolean;
+  takeoverOpencode?: boolean;
 }
 
 interface FileChange {
@@ -978,6 +982,7 @@ function analyzeChanges(
   cwd: string,
   hashes: TemplateHashes,
   templates: Map<string, string>,
+  takeoverOpencode = false,
 ): ChangeAnalysis {
   const result: ChangeAnalysis = {
     newFiles: [],
@@ -1021,6 +1026,7 @@ function analyzeChanges(
 
         if (
           (storedHash && storedHash === currentHash) ||
+          (takeoverOpencode && relativePath.startsWith(".opencode/")) ||
           (!storedHash &&
             isKnownUntrackedTemplate(relativePath, existingContent)) ||
           (!storedHash &&
@@ -2096,6 +2102,107 @@ export function renameTracesToJournal(workspaceDir: string): {
   return { renamed, skipped };
 }
 
+
+function gitOutput(cwd: string, args: string[]): string | null {
+  const res = spawnSync("git", args, {
+    cwd,
+    encoding: "utf-8",
+    timeout: 15_000,
+  });
+  return res.status === 0 ? res.stdout.trim() : null;
+}
+
+function commitAndPushUpdate(
+  cwd: string,
+  touchedPaths: Set<string>,
+  newVersion: string,
+  oldVersion: string,
+  adapterId: string | null,
+  removedLegacy: string[],
+): void {
+  const staged: string[] = [];
+  for (const rel of touchedPaths) {
+    const abs = path.join(cwd, rel);
+    const isRemovedLegacy = removedLegacy.includes(rel);
+    if (fs.existsSync(abs) || isRemovedLegacy) staged.push(rel);
+  }
+  if (staged.length === 0) {
+    console.log(chalk.gray("\n[commit] No touched paths to stage."));
+    return;
+  }
+
+  const add = spawnSync("git", ["add", "--", ...staged], {
+    cwd,
+    encoding: "utf-8",
+    timeout: 30_000,
+  });
+  if (add.status !== 0) {
+    console.error(chalk.red(`[commit] git add failed: ${add.stderr?.trim()}`));
+    process.exitCode = 1;
+    return;
+  }
+
+  const diff = spawnSync("git", ["diff", "--cached", "--quiet"], { cwd });
+  if (diff.status === 0) {
+    console.log(chalk.gray("\n[commit] No staged changes — skipped commit."));
+    return;
+  }
+
+  const header = `chore(trellis): update to ${newVersion} (${adapterId ?? "templates"})`;
+  const body = [
+    `from: ${oldVersion}`,
+    `to: ${newVersion}`,
+    `adapter: ${adapterId ?? "-"}`,
+    removedLegacy.length > 0
+      ? `removed legacy patch files: ${removedLegacy.join(", ")}`
+      : "removed legacy patch files: none",
+  ].join("\n");
+  const commit = spawnSync("git", ["commit", "-m", header, "-m", body], {
+    cwd,
+    encoding: "utf-8",
+    timeout: 120_000,
+  });
+  if (commit.status !== 0) {
+    console.error(
+      chalk.red(
+        `[commit] git commit failed (worktree kept, backup remains): ${(commit.stderr || commit.stdout || "").trim().slice(-500)}`,
+      ),
+    );
+    process.exitCode = 1;
+    return;
+  }
+  console.log(chalk.green(`[commit] ${header}`));
+
+  const branch = gitOutput(cwd, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  if (!branch) {
+    console.log(chalk.yellow("[push] skipped: detached HEAD"));
+    return;
+  }
+  const upstream = gitOutput(cwd, [
+    "rev-parse",
+    "--abbrev-ref",
+    "--symbolic-full-name",
+    "@{u}",
+  ]);
+  if (!upstream) {
+    console.log(chalk.yellow(`[push] skipped: branch ${branch} has no upstream`));
+    return;
+  }
+  const push = spawnSync("git", ["push"], {
+    cwd,
+    encoding: "utf-8",
+    timeout: 120_000,
+  });
+  if (push.status !== 0) {
+    console.error(
+      chalk.red(`[push] git push failed: ${(push.stderr || "").trim().slice(-500)}`),
+    );
+    process.exitCode = 1;
+    return;
+  }
+  console.log(chalk.green(`[push] ${branch} -> ${upstream}`));
+}
+
 /**
  * Main update command
  */
@@ -2112,12 +2219,29 @@ export async function update(options: UpdateOptions): Promise<void> {
   console.log(chalk.cyan("\nTrellis Update"));
   console.log(chalk.cyan("══════════════\n"));
 
+  if (options.commit && !options.allowDirty) {
+    const dirty = gitOutput(cwd, ["status", "--porcelain", "--untracked-files=no"]);
+    if (dirty && dirty.trim().length > 0) {
+      console.error(
+        chalk.red(
+          "Error: --commit requires a clean git index (tracked files modified/staged). Commit or stash them first, or pass --allow-dirty.",
+        ),
+      );
+      process.exitCode = 1;
+      return;
+    }
+  }
+
   // OpenCode adapter shard reconciliation: pick v1/v2 for this machine and
   // retire files owned by the other shard before template diffing.
   const configuredEarly = getConfiguredPlatforms(cwd);
+  let opencodeAdapterId: string | null = null;
+  const retiredLegacyPaths: string[] = [];
   if (configuredEarly.has("opencode")) {
     const adapterId = resolveOpenCodeAdapter(cwd);
-    const kept = retireOpenCodeShardFiles(cwd, adapterId);
+    opencodeAdapterId = adapterId;
+    const { kept, removed } = retireOpenCodeShardFiles(cwd, adapterId);
+    retiredLegacyPaths.push(...removed);
     if (kept.length > 0) {
       console.log(
         chalk.yellow(
@@ -2407,7 +2531,12 @@ export async function update(options: UpdateOptions): Promise<void> {
   }
 
   // Analyze changes (pass hashes for modification detection)
-  const changes = analyzeChanges(cwd, hashes, templates);
+  const changes = analyzeChanges(
+    cwd,
+    hashes,
+    templates,
+    Boolean(options.takeoverOpencode),
+  );
   const unchangedFileHashRepairs = collectUnchangedFileHashRepairs(
     changes,
     hashes,
@@ -2630,6 +2759,9 @@ export async function update(options: UpdateOptions): Promise<void> {
     }
   }
 
+  const touchedPaths = new Set<string>();
+  for (const rel of retiredLegacyPaths) touchedPaths.add(rel);
+
   // Track results
   let added = 0;
   let autoUpdated = 0;
@@ -2654,6 +2786,7 @@ export async function update(options: UpdateOptions): Promise<void> {
       }
 
       console.log(chalk.green(`  + ${file.relativePath}`));
+      touchedPaths.add(file.relativePath);
       added++;
     }
   }
@@ -2673,6 +2806,7 @@ export async function update(options: UpdateOptions): Promise<void> {
       }
 
       console.log(chalk.cyan(`  ↑ ${file.relativePath}`));
+      touchedPaths.add(file.relativePath);
       autoUpdated++;
     }
   }
@@ -2695,6 +2829,7 @@ export async function update(options: UpdateOptions): Promise<void> {
           fs.chmodSync(file.path, "755");
         }
         console.log(chalk.yellow(`  ✓ Overwritten: ${file.relativePath}`));
+        touchedPaths.add(file.relativePath);
         updated++;
       } else if (action === "create-new") {
         const newPath = file.path + ".new";
@@ -2751,6 +2886,19 @@ export async function update(options: UpdateOptions): Promise<void> {
   }
   if (filesToHash.size > 0) {
     updateHashes(cwd, filesToHash);
+  }
+
+  if (options.commit) {
+    touchedPaths.add(".trellis/.version");
+    touchedPaths.add(".trellis/.template-hashes.json");
+    commitAndPushUpdate(
+      cwd,
+      touchedPaths,
+      cliVersion,
+      projectVersion,
+      opencodeAdapterId,
+      retiredLegacyPaths,
+    );
   }
 
   // Print summary

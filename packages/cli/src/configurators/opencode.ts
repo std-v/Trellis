@@ -255,7 +255,7 @@ function isLegacyV2PatchedPlugin(content: string): boolean {
 export function retireOpenCodeShardFiles(
   cwd: string,
   activeAdapter: OpenCodeAdapterId,
-): string[] {
+): { kept: string[]; removed: string[] } {
   const retired =
     activeAdapter === OPENCODE_V2 ? V1_OWNED_PATHS : V2_OWNED_PATHS;
   const otherAdapter =
@@ -316,12 +316,12 @@ export function retireOpenCodeShardFiles(
     );
     saveHashes(cwd, nextHashes);
   }
-  return kept;
+  return { kept, removed: [...removed] };
 }
 
 export async function configureOpenCode(cwd: string): Promise<void> {
   const adapterId = resolveOpenCodeAdapter(cwd);
-  const kept = retireOpenCodeShardFiles(cwd, adapterId);
+  const { kept } = retireOpenCodeShardFiles(cwd, adapterId);
   if (kept.length > 0) {
     console.warn(
       `Warning: kept modified files from the retired OpenCode shard: ${kept.join(", ")}`,
