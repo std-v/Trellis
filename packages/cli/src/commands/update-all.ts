@@ -18,6 +18,7 @@ import {
   classifyRecoveryDirty,
   getTrackedDirtyPaths,
 } from "../utils/update-recovery.js";
+import { createFullBackup } from "./update.js";
 
 export interface UpdateAllOptions {
   root?: string[];
@@ -48,48 +49,6 @@ function hasInProgressMerge(cwd: string): boolean {
   return ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD"].some(
     (name) => fs.existsSync(path.join(gitDir, name)),
   );
-}
-
-function backupWorkspace(cwd: string, oldVersion: string): string | null {
-  const backupRoot = path.join(cwd, ".trellis", ".backup");
-  try {
-    fs.mkdirSync(backupRoot, { recursive: true });
-    const ignorePath = path.join(backupRoot, ".gitignore");
-    if (!fs.existsSync(ignorePath)) {
-      fs.writeFileSync(ignorePath, "*\n!.gitignore\n", "utf-8");
-    }
-    for (const entry of fs.readdirSync(backupRoot)) {
-      if (entry.startsWith("update-")) {
-        fs.rmSync(path.join(backupRoot, entry), { recursive: true, force: true });
-      }
-    }
-    const backupDir = path.join(
-      backupRoot,
-      `update-${oldVersion || "unknown"}`,
-    );
-    fs.mkdirSync(backupDir, { recursive: true });
-    const items = [
-      ".opencode/plugins",
-      ".opencode/lib",
-      ".opencode/package.json",
-      ".opencode/.trellis-adapter.json",
-      ".opencode/V2-PORT.md",
-      ".opencode/v2-port.patch",
-      ".trellis/.version",
-      ".trellis/.template-hashes.json",
-      ".trellis/config.yaml",
-    ];
-    for (const rel of items) {
-      const src = path.join(cwd, rel);
-      if (!fs.existsSync(src)) continue;
-      const dest = path.join(backupDir, rel);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.cpSync(src, dest, { recursive: true });
-    }
-    return backupDir;
-  } catch {
-    return null;
-  }
 }
 
 function pathDepth(dir: string): number {
@@ -225,12 +184,7 @@ export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
       continue;
     }
 
-    const backup = backupWorkspace(dir, record?.trellisVersion ?? "unknown");
-    if (!backup) {
-      results.push({ dir, name, status: "failed", detail: "backup failed" });
-      failed++;
-      continue;
-    }
+    const backup = createFullBackup(dir);
 
     const args = [bin, "update"];
     if (options.force) args.push("--force", "--takeover-opencode");
@@ -244,7 +198,11 @@ export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
       cwd: dir,
       encoding: "utf-8",
       timeout: 300_000,
-      env: { ...process.env, FORCE_COLOR: "0" },
+      env: {
+        ...process.env,
+        FORCE_COLOR: "0",
+        ...(backup ? { TRELLIS_SKIP_BACKUP: "1" } : {}),
+      },
     });
 
     if (res.status !== 0) {
@@ -253,7 +211,7 @@ export async function updateAll(options: UpdateAllOptions = {}): Promise<void> {
         dir,
         name,
         status: "failed",
-        detail: `${(res.stderr || res.stdout || "").trim().slice(-300)}${dirtyNote} | backup: ${path.relative(dir, backup)}`,
+        detail: `${(res.stderr || res.stdout || "").trim().slice(-300)}${dirtyNote} | backup: ${backup ? path.relative(dir, backup) : "none"}`,
       });
       continue;
     }

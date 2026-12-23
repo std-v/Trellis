@@ -4,7 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { discoverWorkspaces } from "../../src/commands/discover.js";
-import { commitAndPushUpdate } from "../../src/commands/update.js";
+import {
+  commitAndPushUpdate,
+  createFullBackup,
+  pruneOldBackups,
+} from "../../src/commands/update.js";
 import { retireOpenCodeShardFiles } from "../../src/configurators/opencode.js";
 import {
   classifyRecoveryDirty,
@@ -299,5 +303,76 @@ describe("retireOpenCodeShardFiles dry mode", () => {
     expect(result.removed).toContain(".opencode/V2-PORT.md");
     expect(fs.existsSync(legacyPlugin)).toBe(true);
     expect(fs.existsSync(legacyDoc)).toBe(true);
+  });
+});
+
+describe("backup retention", () => {
+  it("prunes old .backup-* directories and keeps the newest N", () => {
+    const dir = path.join(tmpRoot, "backup-repo");
+    fs.mkdirSync(path.join(dir, ".trellis"), { recursive: true });
+    for (let i = 1; i <= 5; i++) {
+      fs.mkdirSync(
+        path.join(dir, ".trellis", `.backup-2026-01-0${i}T00-00-00`),
+      );
+    }
+    const removed = pruneOldBackups(dir, 3);
+    expect(removed.sort()).toEqual([
+      ".backup-2026-01-01T00-00-00",
+      ".backup-2026-01-02T00-00-00",
+    ]);
+    const remaining = fs
+      .readdirSync(path.join(dir, ".trellis"))
+      .filter((n) => n.startsWith(".backup-"))
+      .sort();
+    expect(remaining).toEqual([
+      ".backup-2026-01-03T00-00-00",
+      ".backup-2026-01-04T00-00-00",
+      ".backup-2026-01-05T00-00-00",
+    ]);
+  });
+
+  it("createFullBackup reuses .backup-<timestamp> and prunes to 3", () => {
+    const dir = path.join(tmpRoot, "backup-create-repo");
+    workspaceFixture(dir);
+    writeFile(path.join(dir, ".opencode", "plugins", "a.js"), "a\n");
+    for (let i = 1; i <= 3; i++) {
+      fs.mkdirSync(
+        path.join(dir, ".trellis", `.backup-2026-01-0${i}T00-00-00`),
+      );
+    }
+    const backup = createFullBackup(dir);
+    expect(backup).toBeTruthy();
+    expect(path.basename(backup!)).toMatch(/^\.backup-/);
+    const remaining = fs
+      .readdirSync(path.join(dir, ".trellis"))
+      .filter((n) => n.startsWith(".backup-") && n !== ".backup");
+    expect(remaining).toHaveLength(3);
+    expect(remaining).toContain(path.basename(backup!));
+  });
+
+  it("commitAndPushUpdate does not include .trellis/.backup/.gitignore", () => {
+    const dir = path.join(tmpRoot, "repo-backup-ignore");
+    workspaceFixture(dir);
+    initRepo(dir);
+    commitAll(dir, "init");
+    const headBefore = spawnSync("git", ["rev-parse", "HEAD"], {
+      cwd: dir,
+      encoding: "utf-8",
+    }).stdout.trim();
+    writeFile(path.join(dir, ".trellis", ".backup", ".gitignore"), "*\n!.gitignore\n");
+    commitAndPushUpdate(dir, {
+      touchedPaths: new Set(),
+      preExistingManaged: [],
+      removedLegacy: [],
+      newVersion: "1.0.0",
+      oldVersion: "1.0.0",
+      adapterId: "opencode@v2",
+      push: false,
+    });
+    const headAfter = spawnSync("git", ["rev-parse", "HEAD"], {
+      cwd: dir,
+      encoding: "utf-8",
+    }).stdout.trim();
+    expect(headAfter).toBe(headBefore);
   });
 });

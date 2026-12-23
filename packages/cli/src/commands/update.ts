@@ -1322,12 +1322,46 @@ export function shouldExcludeFromBackup(relativePath: string): boolean {
   return false;
 }
 
+const BACKUP_RETENTION_COUNT = 3;
+
+/**
+ * Keep only the newest `keep` timestamped `.backup-*` directories.
+ */
+export function pruneOldBackups(
+  cwd: string,
+  keep = BACKUP_RETENTION_COUNT,
+): string[] {
+  const workflowDir = path.join(cwd, DIR_NAMES.WORKFLOW);
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(workflowDir);
+  } catch {
+    return [];
+  }
+  const backups = entries
+    .filter((name) => name.startsWith(".backup-"))
+    .sort()
+    .reverse();
+  const removed: string[] = [];
+  for (const name of backups.slice(Math.max(0, keep))) {
+    const abs = path.join(workflowDir, name);
+    try {
+      if (!fs.statSync(abs).isDirectory()) continue;
+      fs.rmSync(abs, { recursive: true, force: true });
+      removed.push(name);
+    } catch {
+      // Best-effort cleanup.
+    }
+  }
+  return removed;
+}
+
 /**
  * Create complete snapshot backup of all managed directories
  * Backs up all managed platform/workflow directories entirely
  * (excluding user data like workspace/, tasks/, backlog/)
  */
-function createFullBackup(cwd: string): string | null {
+export function createFullBackup(cwd: string): string | null {
   const backupDir = createBackupDirPath(cwd);
   let hasFiles = false;
 
@@ -1363,7 +1397,11 @@ function createFullBackup(cwd: string): string | null {
     backupFile(cwd, backupDir, relativePath);
   }
 
-  return hasFiles ? backupDir : null;
+  if (hasFiles) {
+    pruneOldBackups(cwd);
+    return backupDir;
+  }
+  return null;
 }
 
 /**
@@ -2140,7 +2178,6 @@ export function commitAndPushUpdate(
     ...options.removedLegacy,
     ".trellis/.version",
     ".trellis/.template-hashes.json",
-    ".trellis/.backup/.gitignore",
   ]);
   const paths = [...candidates].filter((rel) => {
     if (fs.existsSync(path.join(cwd, rel))) return true;
@@ -2829,7 +2866,8 @@ export async function update(options: UpdateOptions): Promise<void> {
   }
 
   // Create complete backup of all managed platform/workflow directories
-  const backupDir = createFullBackup(cwd);
+  const backupDir =
+    process.env.TRELLIS_SKIP_BACKUP === "1" ? null : createFullBackup(cwd);
 
   if (backupDir) {
     console.log(
