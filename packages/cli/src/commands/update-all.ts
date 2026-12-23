@@ -54,6 +54,10 @@ function backupWorkspace(cwd: string, oldVersion: string): string | null {
   const backupRoot = path.join(cwd, ".trellis", ".backup");
   try {
     fs.mkdirSync(backupRoot, { recursive: true });
+    const ignorePath = path.join(backupRoot, ".gitignore");
+    if (!fs.existsSync(ignorePath)) {
+      fs.writeFileSync(ignorePath, "*\n!.gitignore\n", "utf-8");
+    }
     for (const entry of fs.readdirSync(backupRoot)) {
       if (entry.startsWith("update-")) {
         fs.rmSync(path.join(backupRoot, entry), { recursive: true, force: true });
