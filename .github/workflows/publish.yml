@@ -5,6 +5,7 @@ name: Publish to GitHub Packages
 # makes reruns idempotent: if a package version is already on GitHub Packages it is
 # skipped, so duplicate triggers do not produce duplicate publishes.
 on:
+  workflow_dispatch:
   release:
     types: [published]
   push:

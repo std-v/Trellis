@@ -5,7 +5,7 @@
  * OpenCode v2 replaced the v1 factory-function plugin API with
  * `{ id, setup(ctx) }` plus `ctx.session.hook("context")` and
  * `ctx.tool.hook("execute.before")`. This shard keeps the v1 shard
- * (`adapters/v1/`) untouched so each harness generation loads only the
+ * (`v1-plugins/`) untouched so each harness generation loads only the
  * plugin shape it understands. `trellis init` / `trellis update` probe
  * `opencode --version` and install the matching shard.
  */

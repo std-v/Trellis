@@ -118,15 +118,14 @@ export function collectOpenCodeShard(
   const files = new Map<string, string>();
   const sourceRoot = getOpenCodeTemplatePath();
   addTree(files, sourceRoot, "base/agents", ".opencode/agents");
+  addTree(files, sourceRoot, "lib", ".opencode/lib");
   if (adapterId === OPENCODE_V2) {
-    addTree(files, sourceRoot, "adapters/v2/lib", ".opencode/lib");
-    addTree(files, sourceRoot, "adapters/v2/plugins", ".opencode/plugins");
+    addTree(files, sourceRoot, "v2-plugins", ".opencode/plugins");
   } else {
-    addTree(files, sourceRoot, "adapters/v1/lib", ".opencode/lib");
-    addTree(files, sourceRoot, "adapters/v1/plugins", ".opencode/plugins");
+    addTree(files, sourceRoot, "v1-plugins", ".opencode/plugins");
     files.set(
       ".opencode/package.json",
-      readFileSync(path.join(sourceRoot, "adapters/v1/package.json"), "utf-8"),
+      readFileSync(path.join(sourceRoot, "v1-package.json"), "utf-8"),
     );
   }
   return files;

@@ -69,7 +69,7 @@ import {
   workspaceIndexContent,
 } from "../src/templates/markdown/index.js";
 import * as markdownExports from "../src/templates/markdown/index.js";
-import { TrellisContext } from "../src/templates/opencode/adapters/v1/lib/trellis-context.js";
+import { TrellisContext } from "../src/templates/opencode/lib/trellis-context.js";
 
 afterEach(() => {
   clearManifestCache();
@@ -6750,7 +6750,7 @@ print(json.dumps({
 
   it("[workflow-state-r5] opencode inject-workflow-state.js contains no FALLBACK_BREADCRUMBS dict", () => {
     const jsURL = new URL(
-      "../src/templates/opencode/adapters/v1/plugins/inject-workflow-state.js",
+      "../src/templates/opencode/v1-plugins/inject-workflow-state.js",
       import.meta.url,
     );
     const js = fs.readFileSync(jsURL, "utf-8");
@@ -10687,7 +10687,7 @@ describe("regression: opencode plugin files have only export default (#212)", ()
   const repoRoot = path.resolve(__dirname2, "../../..");
   const pluginsDir = path.join(
     repoRoot,
-    "packages/cli/src/templates/opencode/adapters/v1/plugins",
+    "packages/cli/src/templates/opencode/v1-plugins",
   );
   const pluginFiles = fs
     .readdirSync(pluginsDir)
@@ -10842,7 +10842,7 @@ describe("regression: Gemini CLI 0.40.x template compatibility (#224)", () => {
     // OpenCode JS plugins (no TS export — read from disk)
     const openCodePluginDir = path.resolve(
       repoRoot,
-      "packages/cli/src/templates/opencode/adapters/v1/plugins",
+      "packages/cli/src/templates/opencode/v1-plugins",
     );
     const jsPlugins = [
       "session-start.js",
