@@ -9,6 +9,7 @@ import {
   discover,
   listWorkspaces,
   forgetWorkspace,
+  registerWorkspace,
 } from "../commands/discover.js";
 import { upgrade } from "../commands/upgrade.js";
 import { uninstall } from "../commands/uninstall.js";
@@ -148,6 +149,7 @@ program
         delete options.windsurf;
       }
       await init(options);
+      registerWorkspace(process.cwd());
     } catch (error) {
       console.error(
         chalk.red("Error:"),
@@ -209,6 +211,9 @@ program
         allowDirty: options.allowDirty as boolean,
         takeoverOpencode: options.takeoverOpencode as boolean,
       });
+      if (!options.dryRun && !process.exitCode) {
+        registerWorkspace(process.cwd(), { updated: true });
+      }
     } catch (error) {
       console.error(
         chalk.red("Error:"),

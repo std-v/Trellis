@@ -241,6 +241,33 @@ export function forgetWorkspace(target: string): boolean {
   return true;
 }
 
+
+/** Upsert one workspace into the global registry (used by init / single update). */
+export function registerWorkspace(
+  targetDir: string,
+  options: { updated?: boolean; root?: string } = {},
+): WorkspaceRecord | null {
+  const abs = path.resolve(targetDir);
+  if (!fs.existsSync(path.join(abs, ".trellis"))) return null;
+  const state = loadGlobalState();
+  const previous = state.workspaces[abs];
+  const record = buildWorkspaceRecord(abs);
+  if (previous) {
+    record.discoveredAt = previous.discoveredAt;
+    record.lastUpdatedAt = options.updated
+      ? new Date().toISOString()
+      : previous.lastUpdatedAt;
+  } else if (options.updated) {
+    record.lastUpdatedAt = new Date().toISOString();
+  }
+  const root = path.resolve(options.root ?? path.dirname(abs));
+  state.roots = [...new Set([...state.roots, root])];
+  state.workspaces[abs] = record;
+  state.updatedAt = new Date().toISOString();
+  saveGlobalState(state);
+  return record;
+}
+
 export async function discover(options: DiscoverOptions = {}): Promise<void> {
   discoverWorkspaces(options);
 }
