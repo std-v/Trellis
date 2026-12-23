@@ -245,6 +245,13 @@ export function recordOpenCodeAdapter(
  * Only files whose content still matches the tracked template hash are
  * deleted — user-modified files are kept and reported.
  */
+function isLegacyV2PatchedPlugin(content: string): boolean {
+  return (
+    /\.session\.hook\(\s*["']context["']/.test(content) ||
+    /\.tool\.hook\(\s*["']execute\.before["']/.test(content)
+  );
+}
+
 export function retireOpenCodeShardFiles(
   cwd: string,
   activeAdapter: OpenCodeAdapterId,
@@ -275,7 +282,9 @@ export function retireOpenCodeShardFiles(
     const matchesPristine =
       otherTemplate !== undefined &&
       computeHash(otherTemplate ?? "") === current;
-    if (matchesTracked || matchesPristine) {
+    const legacyPatched =
+      activeAdapter === OPENCODE_V2 && isLegacyV2PatchedPlugin(content);
+    if (matchesTracked || matchesPristine || legacyPatched) {
       try {
         rmSync(abs, { force: true });
         removed.add(rel);
@@ -284,6 +293,20 @@ export function retireOpenCodeShardFiles(
       }
     } else {
       kept.push(rel);
+    }
+  }
+
+  if (activeAdapter === OPENCODE_V2) {
+    for (const legacyDoc of [".opencode/V2-PORT.md", ".opencode/v2-port.patch"]) {
+      const abs = path.join(cwd, legacyDoc);
+      if (existsSync(abs)) {
+        try {
+          rmSync(abs, { force: true });
+          removed.add(legacyDoc);
+        } catch {
+          // Best-effort cleanup.
+        }
+      }
     }
   }
 

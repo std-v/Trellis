@@ -46,7 +46,8 @@ permissions:
    已知仅 root/中文 locale 环境失败的环境测试（atomic-write、ablate#10、gitignore-trellis、template-fetcher-ref）可忽略，其他失败先修。
 6. 提交发布：显式 `git add`；`HUSKY=0 git commit`；`git switch main && git merge --ff-only sync/upstream-<tag>`；
    `git push origin main`；`git -c tag.gpgSign=false tag -a -m "<version>" v<version>`；`git push origin v<version>`。
-   然后本地发布（GitHub Actions 若未触发）：
+   然后优先触发 Actions 发布：`gh workflow run publish.yml --ref v<version>`，等待 run 完成（`gh run watch <id>`）；
+   若 Actions 失败或未触发，再本地兜底发布：
    `cd packages/core && pnpm publish --no-git-checks --ignore-scripts --tag <beta|latest>`；
    `cd packages/cli && pnpm publish --no-git-checks --ignore-scripts --tag <beta|latest>`（`~/.npmrc` 已有 @std-v registry/auth）。
    dist-tag：版本带 `-` → `beta`，否则 `latest`。

@@ -71,3 +71,34 @@ describe("opencode adapter shards", () => {
     expect(fs.existsSync(path.join(tmpDir, ".opencode/plugins/session-start.js"))).toBe(true);
   });
 });
+
+describe("opencode legacy V2-PORT patch takeover", () => {
+  it("removes legacy dual-entry patch plugins + patch docs on v2 and preserves runtime sessions", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-opencode-legacy-"));
+    try {
+      writeConfigPin(tmpDir, OPENCODE_V2);
+      fs.mkdirSync(path.join(tmpDir, ".opencode/plugins"), { recursive: true });
+      fs.mkdirSync(path.join(tmpDir, ".trellis/.runtime/sessions"), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmpDir, ".opencode/plugins/session-start.js"),
+        "export default { id: 'x', async setup(pluginCtx) { await pluginCtx.session.hook('context', () => {}) } }\n",
+      );
+      fs.writeFileSync(path.join(tmpDir, ".opencode/V2-PORT.md"), "legacy patch\n");
+      fs.writeFileSync(path.join(tmpDir, ".opencode/v2-port.patch"), "diff\n");
+      const sessionFile = path.join(
+        tmpDir,
+        ".trellis/.runtime/sessions/opencode_ses_legacy.json",
+      );
+      fs.writeFileSync(sessionFile, JSON.stringify({ current_task: ".trellis/tasks/x" }));
+
+      await configureOpenCode(tmpDir);
+
+      expect(fs.existsSync(path.join(tmpDir, ".opencode/plugins/session-start.js"))).toBe(false);
+      expect(fs.existsSync(path.join(tmpDir, ".opencode/plugins/trellis.js"))).toBe(true);
+      expect(fs.existsSync(path.join(tmpDir, ".opencode/V2-PORT.md"))).toBe(false);
+      expect(fs.readFileSync(sessionFile, "utf-8")).toContain("current_task");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
