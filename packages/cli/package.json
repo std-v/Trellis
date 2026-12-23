@@ -1,6 +1,6 @@
 {
   "name": "@std-v/trellis",
-  "version": "26.412.703-beta.4",
+  "version": "26.412.704-beta.4",
   "description": "AI capabilities grow like ivy — Trellis provides the structure to guide them along a disciplined path",
   "type": "module",
   "main": "./dist/index.js",
