@@ -1,6 +1,6 @@
 {
   "name": "@std-v/trellis-core",
-  "version": "26.412.708-beta.4",
+  "version": "26.412.709-beta.4",
   "description": "Trellis core SDK — channel and task domain primitives consumed by the Trellis CLI and downstream Node services",
   "type": "module",
   "main": "./dist/index.js",
