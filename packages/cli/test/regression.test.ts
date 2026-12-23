@@ -69,7 +69,7 @@ import {
   workspaceIndexContent,
 } from "../src/templates/markdown/index.js";
 import * as markdownExports from "../src/templates/markdown/index.js";
-import { TrellisContext } from "../src/templates/opencode/lib/trellis-context.js";
+import { TrellisContext } from "../src/templates/opencode/adapters/v1/lib/trellis-context.js";
 
 afterEach(() => {
   clearManifestCache();
@@ -6750,7 +6750,7 @@ print(json.dumps({
 
   it("[workflow-state-r5] opencode inject-workflow-state.js contains no FALLBACK_BREADCRUMBS dict", () => {
     const jsURL = new URL(
-      "../src/templates/opencode/plugins/inject-workflow-state.js",
+      "../src/templates/opencode/adapters/v1/plugins/inject-workflow-state.js",
       import.meta.url,
     );
     const js = fs.readFileSync(jsURL, "utf-8");
@@ -7659,8 +7659,8 @@ print(len(entries))
       "gemini/agents/trellis-check.md",
       "kiro/agents/trellis-implement.json",
       "kiro/agents/trellis-check.json",
-      "opencode/agents/trellis-implement.md",
-      "opencode/agents/trellis-check.md",
+      "opencode/base/agents/trellis-implement.md",
+      "opencode/base/agents/trellis-check.md",
       "pi/agents/trellis-implement.md",
       "pi/agents/trellis-check.md",
       "qoder/agents/trellis-implement.md",
@@ -10624,7 +10624,7 @@ describe("regression: research agent persists findings to task dir", () => {
     const content = fs.readFileSync(
       path.join(
         repoRoot,
-        "packages/cli/src/templates/opencode/agents/trellis-research.md",
+        "packages/cli/src/templates/opencode/base/agents/trellis-research.md",
       ),
       "utf-8",
     );
@@ -10687,7 +10687,7 @@ describe("regression: opencode plugin files have only export default (#212)", ()
   const repoRoot = path.resolve(__dirname2, "../../..");
   const pluginsDir = path.join(
     repoRoot,
-    "packages/cli/src/templates/opencode/plugins",
+    "packages/cli/src/templates/opencode/adapters/v1/plugins",
   );
   const pluginFiles = fs
     .readdirSync(pluginsDir)
@@ -10842,7 +10842,7 @@ describe("regression: Gemini CLI 0.40.x template compatibility (#224)", () => {
     // OpenCode JS plugins (no TS export — read from disk)
     const openCodePluginDir = path.resolve(
       repoRoot,
-      "packages/cli/src/templates/opencode/plugins",
+      "packages/cli/src/templates/opencode/adapters/v1/plugins",
     );
     const jsPlugins = [
       "session-start.js",
@@ -11018,12 +11018,12 @@ describe("regression: sub-agent context injection fallback (0.5.3)", () => {
     },
     {
       platform: "opencode",
-      rel: "packages/cli/src/templates/opencode/agents/trellis-implement.md",
+      rel: "packages/cli/src/templates/opencode/base/agents/trellis-implement.md",
       agent: "implement",
     },
     {
       platform: "opencode",
-      rel: "packages/cli/src/templates/opencode/agents/trellis-check.md",
+      rel: "packages/cli/src/templates/opencode/base/agents/trellis-check.md",
       agent: "check",
     },
     {

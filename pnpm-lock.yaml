@@ -17,7 +17,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@mindfoldhq/trellis-core':
+      '@std-v/trellis-core':
         specifier: workspace:*
         version: link:../core
       chalk:

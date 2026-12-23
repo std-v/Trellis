@@ -24,7 +24,11 @@ import { loadHashes } from "../utils/template-hash.js";
 // what its platform installs, and lives next to any residual behavior.
 import { collectClaudeTemplates, configureClaude } from "./claude.js";
 import { collectCursorTemplates } from "./cursor.js";
-import { collectOpenCodeTemplates } from "./opencode.js";
+import {
+  collectOpenCodeTemplates,
+  collectOpenCodeTemplatesForProject,
+  configureOpenCode,
+} from "./opencode.js";
 import { collectCodexTemplates, configureCodex } from "./codex.js";
 import { collectKiloTemplates } from "./kilo.js";
 import { collectKiroTemplates } from "./kiro.js";
@@ -60,7 +64,7 @@ interface PlatformFunctions {
   /** Configure platform during init (copy templates to project) */
   configure: (cwd: string, options?: PlatformConfigureOptions) => Promise<void>;
   /** Collect template files for update tracking. Undefined = platform skipped during update. */
-  collectTemplates?: () => Map<string, string>;
+  collectTemplates?: (cwd?: string) => Map<string, string>;
 }
 
 /**
@@ -74,10 +78,10 @@ interface PlatformFunctions {
  * behavior inline in their own configurator.
  */
 function fromTemplates(
-  collectTemplates: () => Map<string, string>,
+  collectTemplates: (cwd?: string) => Map<string, string>,
 ): PlatformFunctions {
   return {
-    configure: (cwd) => writeTemplateMap(cwd, collectTemplates()),
+    configure: (cwd) => writeTemplateMap(cwd, collectTemplates(cwd)),
     collectTemplates,
   };
 }
@@ -88,7 +92,13 @@ const PLATFORM_FUNCTIONS: Record<AITool, PlatformFunctions> = {
     collectTemplates: collectClaudeTemplates,
   },
   cursor: fromTemplates(collectCursorTemplates),
-  opencode: fromTemplates(collectOpenCodeTemplates),
+  opencode: {
+    configure: configureOpenCode,
+    collectTemplates: (cwd) =>
+      cwd
+        ? collectOpenCodeTemplatesForProject(cwd)
+        : collectOpenCodeTemplates(),
+  },
   codex: { configure: configureCodex, collectTemplates: collectCodexTemplates },
   kilo: fromTemplates(collectKiloTemplates),
   kiro: fromTemplates(collectKiroTemplates),
@@ -141,7 +151,7 @@ export function getConfiguredPlatforms(cwd: string): Set<AITool> {
 
   for (const id of PLATFORM_IDS) {
     const configDir = AI_TOOLS[id].configDir;
-    const templates = collectPlatformTemplates(id);
+    const templates = collectPlatformTemplates(id, cwd);
     const hasTrackedTemplate = [...(templates?.keys() ?? [])].some(
       (relativePath) =>
         (relativePath === configDir ||
@@ -221,8 +231,9 @@ export function configurePlatform(
  */
 export function collectPlatformTemplates(
   platformId: AITool,
+  cwd?: string,
 ): Map<string, string> | undefined {
-  const map = PLATFORM_FUNCTIONS[platformId].collectTemplates?.();
+  const map = PLATFORM_FUNCTIONS[platformId].collectTemplates?.(cwd);
   return map ? renderTemplateMap(map) : map;
 }
 

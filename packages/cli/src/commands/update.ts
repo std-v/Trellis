@@ -6,7 +6,7 @@ import inquirer from "inquirer";
 
 import { DIR_NAMES, FILE_NAMES, PATHS } from "../constants/paths.js";
 import type { AITool } from "../types/ai-tools.js";
-import { VERSION, PACKAGE_NAME } from "../constants/version.js";
+import { VERSION } from "../constants/version.js";
 import {
   getMigrationsForVersion,
   getAllMigrations,
@@ -61,6 +61,10 @@ import {
 import { replacePythonCommandLiterals } from "../configurators/shared.js";
 import { preserveCodexAgentModelKeys } from "../configurators/codex.js";
 import { printZcodeSetupHint } from "../configurators/zcode.js";
+import {
+  resolveOpenCodeAdapter,
+  retireOpenCodeShardFiles,
+} from "../configurators/opencode.js";
 import { ensureGitattributes } from "../configurators/workflow.js";
 import { pruneOrphanManifestKeys } from "../utils/manifest-prune.js";
 import {
@@ -694,7 +698,7 @@ function needsCodexUpgrade(cwd: string): boolean {
     if (platformId === "codex") {
       continue;
     }
-    const platformFiles = collectPlatformTemplates(platformId);
+    const platformFiles = collectPlatformTemplates(platformId, cwd);
     if (platformFiles && legacyMarkers.some((key) => platformFiles.has(key))) {
       return false;
     }
@@ -907,7 +911,7 @@ async function collectTemplateFiles(
 
   // Platform-specific templates (only for configured platforms)
   for (const platformId of platforms) {
-    const platformFiles = collectPlatformTemplates(platformId);
+    const platformFiles = collectPlatformTemplates(platformId, cwd);
     if (platformFiles) {
       for (const [filePath, content] of platformFiles) {
         files.set(filePath, content);
@@ -1368,18 +1372,20 @@ function getInstalledVersion(cwd: string): string {
 }
 
 /**
- * Fetch latest version from npm registry
+ * Fetch latest version from GitHub Releases (GitHub Packages requires auth
+ * for reads, so the public Releases API is the update-check source).
  */
 async function getLatestNpmVersion(): Promise<string | null> {
   try {
     const response = await fetch(
-      `https://registry.npmjs.org/${PACKAGE_NAME}/latest`,
+      "https://api.github.com/repos/std-v/Trellis/releases/latest",
+      { headers: { Accept: "application/vnd.github+json" } },
     );
     if (!response.ok) {
       return null;
     }
-    const data = (await response.json()) as { version?: string };
-    return data.version ?? null;
+    const data = (await response.json()) as { tag_name?: string };
+    return data.tag_name?.replace(/^v/, "") ?? null;
   } catch {
     return null;
   }
@@ -2105,6 +2111,21 @@ export async function update(options: UpdateOptions): Promise<void> {
 
   console.log(chalk.cyan("\nTrellis Update"));
   console.log(chalk.cyan("══════════════\n"));
+
+  // OpenCode adapter shard reconciliation: pick v1/v2 for this machine and
+  // retire files owned by the other shard before template diffing.
+  const configuredEarly = getConfiguredPlatforms(cwd);
+  if (configuredEarly.has("opencode")) {
+    const adapterId = resolveOpenCodeAdapter(cwd);
+    const kept = retireOpenCodeShardFiles(cwd, adapterId);
+    if (kept.length > 0) {
+      console.log(
+        chalk.yellow(
+          `  ! Kept modified OpenCode shard files: ${kept.join(", ")}`,
+        ),
+      );
+    }
+  }
 
   // Set up proxy before any network calls (npm version check)
   setupProxy();

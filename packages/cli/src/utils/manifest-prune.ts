@@ -57,10 +57,13 @@ export interface PruneResult {
  *   - every migration manifest's from/to path (preserve so legitimate
  *     pending migrations can find their source/target)
  */
-function buildKnownKeys(configuredPlatforms: readonly AITool[]): Set<string> {
+function buildKnownKeys(
+  configurationCwd: string,
+  configuredPlatforms: readonly AITool[],
+): Set<string> {
   const known = new Set<string>();
   for (const id of configuredPlatforms) {
-    const templates = collectPlatformTemplates(id);
+    const templates = collectPlatformTemplates(id, configurationCwd);
     if (!templates) continue;
     for (const key of templates.keys()) {
       known.add(toPosix(key));
@@ -127,7 +130,7 @@ export function pruneOrphanManifestKeys(
   options: PruneOptions = {},
 ): PruneResult {
   const persist = options.persist ?? true;
-  const known = buildKnownKeys(configuredPlatforms);
+  const known = buildKnownKeys(cwd, configuredPlatforms);
   const pruned: string[] = [];
   const kept: TemplateHashes = {};
 

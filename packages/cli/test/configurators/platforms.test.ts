@@ -271,7 +271,7 @@ describe("configurePlatform", () => {
       );
       try {
         await configurePlatform(id, platformDir);
-        const templates = collectPlatformTemplates(id);
+        const templates = collectPlatformTemplates(id, platformDir);
         expect(
           templates,
           `${id} should expose template tracking`,
@@ -306,7 +306,7 @@ describe("configurePlatform", () => {
       );
       try {
         await configurePlatform(id, platformDir);
-        const templates = collectPlatformTemplates(id);
+        const templates = collectPlatformTemplates(id, platformDir);
         if (!templates) {
           throw new Error(`${id} did not expose template tracking`);
         }
@@ -350,7 +350,7 @@ describe("configurePlatform", () => {
         );
         try {
           await configurePlatform(id, platformDir);
-          const templates = collectPlatformTemplates(id);
+          const templates = collectPlatformTemplates(id, platformDir);
           if (!templates) {
             throw new Error(`${id} did not expose template tracking`);
           }

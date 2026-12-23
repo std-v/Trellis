@@ -1,8 +1,8 @@
-name: Publish to npm
+name: Publish to GitHub Packages
 
 # Both event sources stay wired so a published GitHub Release and a raw
 # `v*` tag push both fire a publish. The shared release-preflight script
-# makes reruns idempotent: if a package version is already on npm it is
+# makes reruns idempotent: if a package version is already on GitHub Packages it is
 # skipped, so duplicate triggers do not produce duplicate publishes.
 on:
   release:
@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Required for npm provenance attestations.
-      id-token: write
+      # Required to publish packages to GitHub Packages.
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,7 +33,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
-          registry-url: "https://registry.npmjs.org"
+          registry-url: "https://npm.pkg.github.com"
+          scope: "@std-v"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -64,29 +65,29 @@ jobs:
         id: plan
         run: node packages/cli/scripts/release-preflight.js publish-plan --github
 
-      - name: Publish @mindfoldhq/trellis-core
+      - name: Publish @std-v/trellis-core
         if: steps.plan.outputs.core_publish == 'true'
         run: pnpm publish --access public --no-git-checks --tag ${{ steps.plan.outputs.tag }}
         working-directory: packages/core
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: "true"
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Skip @mindfoldhq/trellis-core (already on npm)
+      - name: Skip @std-v/trellis-core (already on GitHub Packages)
         if: steps.plan.outputs.core_publish != 'true'
-        run: echo "@mindfoldhq/trellis-core@${{ steps.plan.outputs.version }} already published; skipping."
+        run: echo "@std-v/trellis-core@${{ steps.plan.outputs.version }} already published; skipping."
 
-      - name: Publish @mindfoldhq/trellis
+      - name: Publish @std-v/trellis
         if: steps.plan.outputs.cli_publish == 'true'
         run: pnpm publish --access public --no-git-checks --tag ${{ steps.plan.outputs.tag }}
         working-directory: packages/cli
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: "true"
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Skip @mindfoldhq/trellis (already on npm)
+      - name: Skip @std-v/trellis (already on GitHub Packages)
         if: steps.plan.outputs.cli_publish != 'true'
-        run: echo "@mindfoldhq/trellis@${{ steps.plan.outputs.version }} already published; skipping."
+        run: echo "@std-v/trellis@${{ steps.plan.outputs.version }} already published; skipping."
 
-      - name: Verify published packages on public npm
+      - name: Verify published packages on GitHub Packages
         run: node packages/cli/scripts/release-preflight.js verify-npm --package all
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -14,21 +14,21 @@ import {
   readContextInjectionLimits,
   TrellisContext,
   truncateUtf8,
-} from "../../src/templates/opencode/lib/trellis-context.js";
+} from "../../src/templates/opencode/adapters/v1/lib/trellis-context.js";
 import {
   findUserTextPart,
   insertSyntheticTextPart,
   MESSAGES_TRANSFORM_HOOK,
   prependEphemeralText,
-} from "../../src/templates/opencode/lib/context-visibility.js";
+} from "../../src/templates/opencode/adapters/v1/lib/context-visibility.js";
 import {
   buildSessionContext,
   hasInjectedTrellisContext,
-} from "../../src/templates/opencode/lib/session-utils.js";
-import injectSubagentContextPlugin from "../../src/templates/opencode/plugins/inject-subagent-context.js";
-import injectSpecContextPlugin from "../../src/templates/opencode/plugins/inject-spec-context.js";
-import sessionStartPlugin from "../../src/templates/opencode/plugins/session-start.js";
-import injectWorkflowStatePlugin from "../../src/templates/opencode/plugins/inject-workflow-state.js";
+} from "../../src/templates/opencode/adapters/v1/lib/session-utils.js";
+import injectSubagentContextPlugin from "../../src/templates/opencode/adapters/v1/plugins/inject-subagent-context.js";
+import injectSpecContextPlugin from "../../src/templates/opencode/adapters/v1/plugins/inject-spec-context.js";
+import sessionStartPlugin from "../../src/templates/opencode/adapters/v1/plugins/session-start.js";
+import injectWorkflowStatePlugin from "../../src/templates/opencode/adapters/v1/plugins/inject-workflow-state.js";
 
 interface TestContextCollector {
   processed: Set<string>;

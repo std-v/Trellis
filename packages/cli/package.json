@@ -1,6 +1,6 @@
 {
-  "name": "@mindfoldhq/trellis",
-  "version": "0.7.0-beta.4",
+  "name": "@std-v/trellis",
+  "version": "26.412.700-beta.4",
   "description": "AI capabilities grow like ivy — Trellis provides the structure to guide them along a disciplined path",
   "type": "module",
   "main": "./dist/index.js",
@@ -10,7 +10,8 @@
     "tl": "./bin/trellis.js"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "registry": "https://npm.pkg.github.com"
   },
   "scripts": {
     "build": "pnpm run clean && tsc && pnpm run copy-templates",
@@ -52,14 +53,14 @@
   "author": "Mindfold LLC",
   "license": "AGPL-3.0-only",
   "dependencies": {
-    "@mindfoldhq/trellis-core": "workspace:*",
     "chalk": "^5.3.0",
     "commander": "^12.1.0",
     "figlet": "^1.9.4",
     "giget": "^3.1.1",
     "inquirer": "^9.3.7",
     "undici": "^6.21.0",
-    "zod": "^4.4.2"
+    "zod": "^4.4.2",
+    "@std-v/trellis-core": "workspace:*"
   },
   "devDependencies": {
     "@eslint/js": "^9.18.0",
@@ -85,6 +86,6 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/mindfold-ai/trellis.git"
+    "url": "https://github.com/std-v/Trellis.git"
   }
 }
