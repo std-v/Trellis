@@ -29,12 +29,10 @@
 import { existsSync, readFileSync, statSync } from "fs"
 import { join } from "path"
 import {
-  MESSAGES_TRANSFORM_HOOK,
-  latestUserPromptText,
-  platformInputFromMessages,
-  prependEphemeralText,
-} from "../lib/context-visibility.js"
-import { TrellisContext, debugLog, isTrellisSubagent } from "../lib/trellis-context.js"
+  latestUserPromptTextV2,
+  prependEphemeralTextV2,
+} from "./context-visibility.js"
+import { TrellisContext, debugLog, isTrellisSubagent } from "./trellis-context.js"
 
 // Supports STATUS values with letters, digits, underscores, hyphens
 // (so "in-review" / "blocked-by-team" work alongside "in_progress").
@@ -279,63 +277,60 @@ function buildBreadcrumb(id, status, templates) {
   return `<workflow-state>\n${header}\n${body}\n</workflow-state>`
 }
 
-// OpenCode 1.2.x expects plugins to be factory functions (see inject-subagent-context.js comment).
-export default async ({ directory }) => {
-  const ctx = new TrellisContext(directory)
-  debugLog("workflow-state", "Plugin loaded, directory:", directory)
 
-  return {
-      [MESSAGES_TRANSFORM_HOOK]: async (_input, output) => {
-        try {
-          const messages = output?.messages
-          const platformInput = platformInputFromMessages(messages)
-          // Skip Trellis sub-agent turns — the per-turn breadcrumb is for the
-          // main session only; sub-agent context comes from the parent's
-          // tool.execute.before injection.
-          if (isTrellisSubagent(platformInput)) {
-            debugLog("workflow-state", "Skipping trellis subagent turn:", platformInput?.agent)
-            return
-          }
-          if (process.env.TRELLIS_HOOKS === "0" || process.env.TRELLIS_DISABLE_HOOKS === "1") {
-            return
-          }
-          if (process.env.OPENCODE_NON_INTERACTIVE === "1") {
-            return
-          }
-          if (!ctx.isTrellisProject()) {
-            return
-          }
-
-          const originalText = latestUserPromptText(messages)
-
-          // Escape hatch (issue #427): user prompt contains the skip keyword
-          // as a standalone word — emit nothing for this turn only.
-          if (promptHasSkipKeyword(originalText, readSkipKeyword(directory))) {
-            debugLog("workflow-state", "Skipping turn: skip keyword present in prompt")
-            return
-          }
-
-          const templates = loadBreadcrumbs(resolveWorkflowMd(ctx, directory, platformInput))
-          const task = getActiveTask(ctx, platformInput)
-          const breadcrumb = task
-            ? buildBreadcrumb(task.id, task.status, templates, task.source)
-            : buildBreadcrumb(null, "no_task", templates)
-
-          prependEphemeralText(messages, breadcrumb)
-          debugLog(
-            "workflow-state",
-            "Injected breadcrumb for task",
-            task ? task.id : "none",
-            "status",
-            task ? task.status : "no_task",
-          )
-        } catch (error) {
-          debugLog(
-            "workflow-state",
-            "Error in messages.transform:",
-            error instanceof Error ? error.message : String(error),
-          )
-        }
-      },
+export async function setup(pluginCtx) {
+  const directory = pluginCtx?.location?.directory
+  if (!directory || !pluginCtx?.session?.hook) {
+    debugLog("workflow-state", "setup() skipped: host has no location/session domain (incomplete setup context)")
+    return
   }
+  const ctx = new TrellisContext(directory)
+  debugLog("workflow-state", "Plugin loaded (v2 setup), directory:", directory)
+
+  await pluginCtx.session.hook("context", (event) => {
+    try {
+      if (isTrellisSubagent(event)) {
+        debugLog("workflow-state", "Skipping trellis subagent turn:", event?.agent)
+        return
+      }
+      if (process.env.TRELLIS_HOOKS === "0" || process.env.TRELLIS_DISABLE_HOOKS === "1") {
+        return
+      }
+      if (process.env.OPENCODE_NON_INTERACTIVE === "1") {
+        return
+      }
+      if (!ctx.isTrellisProject()) {
+        return
+      }
+
+      const platformInput = { sessionID: event?.sessionID, agent: event?.agent }
+      const originalText = latestUserPromptTextV2(event?.messages)
+
+      if (promptHasSkipKeyword(originalText, readSkipKeyword(directory))) {
+        debugLog("workflow-state", "Skipping turn: skip keyword present in prompt")
+        return
+      }
+
+      const templates = loadBreadcrumbs(resolveWorkflowMd(ctx, directory, platformInput))
+      const task = getActiveTask(ctx, platformInput)
+      const breadcrumb = task
+        ? buildBreadcrumb(task.id, task.status, templates, task.source)
+        : buildBreadcrumb(null, "no_task", templates)
+
+      prependEphemeralTextV2(event?.messages, breadcrumb, "workflowState")
+      debugLog(
+        "workflow-state",
+        "Injected breadcrumb for task",
+        task ? task.id : "none",
+        "status",
+        task ? task.status : "no_task",
+      )
+    } catch (error) {
+      debugLog(
+        "workflow-state",
+        "Error in session context hook:",
+        error instanceof Error ? error.message : String(error),
+      )
+    }
+  })
 }

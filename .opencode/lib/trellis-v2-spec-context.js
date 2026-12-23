@@ -10,7 +10,7 @@
 import { execFileSync } from "child_process";
 import { existsSync } from "fs";
 import { join } from "path";
-import { debugLog } from "../lib/trellis-context.js";
+import { debugLog } from "./trellis-context.js";
 
 const PYTHON_CMD = process.platform === "win32" ? "python" : "python3";
 
@@ -75,47 +75,37 @@ function buildToolPayload(directory, input, output) {
   return null;
 }
 
-export default async ({ directory }) => ({
-  event: async ({ event }) => {
+export async function setup(pluginCtx) {
+  const directory = pluginCtx?.location?.directory
+  if (!directory || !pluginCtx?.tool?.hook) {
+    debugLog("spec", "setup() skipped: host has no location/tool domain (incomplete setup context)")
+    return
+  }
+
+  await pluginCtx.tool.hook("execute.before", (event) => {
     if (
       process.env.TRELLIS_HOOKS === "0" ||
       process.env.TRELLIS_DISABLE_HOOKS === "1"
     ) {
-      return;
+      return
     }
-    if (event?.type !== "session.compacted" || !event?.properties?.sessionID) {
-      return;
-    }
-
-    runSpecHook(directory, {
-      hook_event_name: "SessionStart",
-      session_id: event.properties.sessionID,
-      source: "compact",
-      cwd: directory,
-    });
-  },
-
-  "tool.execute.before": async (input, output) => {
-    if (
-      process.env.TRELLIS_HOOKS === "0" ||
-      process.env.TRELLIS_DISABLE_HOOKS === "1"
-    ) {
-      return;
-    }
-
-    const payload = buildToolPayload(directory, input, output);
-    if (!payload) return;
-
-    const result = runSpecHook(directory, payload);
-    const context = result?.additionalContext;
+    const args = event?.input
+    if (!args || typeof args !== "object") return
+    const payload = buildToolPayload(
+      directory,
+      { tool: event.tool, sessionID: event.sessionID },
+      { args },
+    )
+    if (!payload) return
+    const result = runSpecHook(directory, payload)
+    const context = result?.additionalContext
     if (result?.permissionDecision !== "deny" || typeof context !== "string") {
-      return;
+      return
     }
-
     throw new Error(
       "Trellis loaded governing specs before this tool call. " +
         "Follow them, then retry the same tool call.\n\n" +
         context,
-    );
-  },
-});
+    )
+  })
+}
